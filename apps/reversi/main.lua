@@ -1,4 +1,4 @@
--- リバーシ。AI（3 段階）と打つか、2 人で交互に打つ。
+-- リバーシ。AI（4 段階）と打つか、2 人で交互に打つ。
 -- 盤は 64 ビットの整数 2 つで持つ。マスは 0〜63（左上から右へ）で、マス i がビット i。
 
 -- AI が 1 手で調べてよい局面の数。1 回の呼び出しで考えるのは 1 手だけなので、かかる時間はこの数でほぼ決まる。
@@ -255,9 +255,10 @@ local function searchRoot(list, depth)
   return alpha
 end
 
-local WEAK, NORMAL, STRONG, PAIR = 1, 2, 3, 4
+local WEAK, NORMAL, STRONG, STRONGEST, PAIR = 1, 2, 3, 4, 5
 local SOLVE_AT = 9        -- 空きがこれ以下なら最後まで読んでみる
-local NORMAL_DEPTH = 3
+local STRONG_DEPTH = 3
+local BLUR = 100          -- 「ふつう」の読み違いの大きさ。増やすほど弱くなる
 
 -- p の番の手を選び、マスの番号を返す
 local function think(p, o, level)
@@ -285,10 +286,20 @@ local function think(p, o, level)
   end
   if #list == 1 then return list[1].cell end
 
-  local left = 64 - count(p | o)
   if level == NORMAL then
+    -- 打った直後の形だけを見る。点をぼかすので、差の小さい手はよく取り違え、隅を渡すような損もたまにする
+    local best, chosen = -math.huge, nil
+    for _, m in ipairs(list) do
+      local v = math.random(0, BLUR) - search(m.p, m.o, m.moves, 0, -math.maxinteger, math.maxinteger)
+      if v > best then best, chosen = v, m end
+    end
+    return chosen.cell
+  end
+
+  local left = 64 - count(p | o)
+  if level == STRONG then
     budget = NODE_LIMIT
-    for depth = 1, math.min(NORMAL_DEPTH, left) do
+    for depth = 1, math.min(STRONG_DEPTH, left) do
       if not stopped then searchRoot(list, depth) end
     end
     return list[1].cell
@@ -310,7 +321,7 @@ end
 
 -- ---- 状態 ----
 
-local LEVELS = { "よわい", "ふつう", "つよい", "2人で" }
+local LEVELS = { "よわい", "ふつう", "つよい", "最強", "2人で" }
 local SIDES = { "黒", "白" }
 
 local settings = { level = NORMAL, human = BLACK }  -- 次に始める対局。保存する
@@ -430,7 +441,7 @@ local AGAIN = { x = 6, y = 712, w = 232, h = 72 }
 local MENU = { x = 242, y = 712, w = 232, h = 72 }
 
 local LEVEL_BUTTONS = {}
-for i = 0, 3 do LEVEL_BUTTONS[i + 1] = { x = 6 + i * 118, y = 98, w = 114, h = 72 } end
+for i = 0, 4 do LEVEL_BUTTONS[i + 1] = { x = 6 + i * 95, y = 98, w = 88, h = 72 } end
 local SIDE_BUTTONS = { { x = 6, y = 226, w = 232, h = 72 }, { x = 242, y = 226, w = 232, h = 72 } }
 local NEW = { x = 6, y = 330, w = 468, h = 80 }
 local CONTINUE = { x = 6, y = 422, w = 468, h = 80 }
@@ -658,11 +669,11 @@ local function drawMenu()
     drawButton(CONTINUE, "続きから（" .. (versus() and "AI " or "") .. LEVELS[game.level] .. "、" .. #game.moves .. "手まで）")
   end
 
-  x4.text(8, 550, "AI との成績")
-  x4.fill(8, 584, x4.W - 16, 2)
-  for i, label in ipairs({ "勝ち", "負け", "引き分け" }) do textRight(100 + i * 122, 598, label) end
-  for level = WEAK, STRONG do
-    local y = 598 + level * 46
+  x4.text(8, 524, "AI との成績")
+  x4.fill(8, 556, x4.W - 16, 2)
+  for i, label in ipairs({ "勝ち", "負け", "引き分け" }) do textRight(100 + i * 122, 566, label) end
+  for level = WEAK, STRONGEST do
+    local y = 566 + level * 46
     x4.text(8, y, LEVELS[level])
     for i = 1, 3 do textRight(100 + i * 122, y, records[level][i]) end
   end
@@ -670,10 +681,20 @@ end
 
 -- ---- 本体から呼ばれる関数 ----
 
+-- 3 段階だったころの保存を直す。間に「ふつう」を足したので、昔の「ふつう」以上は 1 つずつ上がる
+local function upgrade(saved)
+  if not saved.records or #saved.records ~= 3 then return end
+  table.insert(saved.records, NORMAL, { 0, 0, 0 })
+  for _, t in ipairs({ saved.settings, saved.game }) do
+    if t.level >= NORMAL then t.level = t.level + 1 end
+  end
+end
+
 function start(saved)
   saved = saved or {}
+  upgrade(saved)
   settings = saved.settings or settings
-  records = saved.records or { { 0, 0, 0 }, { 0, 0, 0 }, { 0, 0, 0 } }
+  records = saved.records or { { 0, 0, 0 }, { 0, 0, 0 }, { 0, 0, 0 }, { 0, 0, 0 } }
   if saved.hints ~= nil then hints = saved.hints end
   game = saved.game
   if game then
