@@ -3,7 +3,8 @@
 -- マスは 1〜100（左上から右へ）で数える。
 local N = 10
 local EMPTY, FILL, CROSS = 0, 1, 2
-local HISTORY = 300
+local HISTORY = 1000
+local JOINED = 1 << 9  -- 1 つ前の記録と一緒に戻す印
 
 -- ---- 問題集 ----
 
@@ -57,7 +58,7 @@ local solved = {}      -- solved[絵の名前] = true。保存する
 local current = 1      -- 開いている、または最後に開いた問題
 local playing = false
 local board = {}       -- 開いている問題の盤面
-local history = {}     -- 変える前の値を「マス | 値 << 7」と詰める
+local history = {}     -- 変える前の値を「マス | 値 << 7」と詰める。スワイプの 2 マス目からは JOINED を足す
 local page = 1         -- 一覧のページ。保存する
 local mode = FILL      -- 保存する
 local reveal = false   -- 違うマスに印を付ける
@@ -178,11 +179,19 @@ local function tapMenu(x, y)
   end
 end
 
--- 同じ印をもう一度付けたら消す
-local function mark(i)
-  if #history >= HISTORY then table.remove(history, 1) end
-  history[#history + 1] = i | board[i] << 7
-  board[i] = board[i] == mode and EMPTY or mode
+-- from から step ずつ count マスに印を付ける。同じ印をもう一度付けたら消す。
+-- 変えるのは最初のマスと同じ状態のマスだけなので、なぞった途中にある別の印は壊れない
+local function mark(from, step, count)
+  local before = board[from]
+  local after = before == mode and EMPTY or mode
+  for k = 0, count - 1 do
+    local i = from + k * step
+    if board[i] == before then
+      if #history >= HISTORY then table.remove(history, 1) end
+      history[#history + 1] = i | before << 7 | (k > 0 and JOINED or 0)
+      board[i] = after
+    end
+  end
   message, reveal = nil, false
   if finished() then
     solved[puzzle().name] = true
@@ -191,12 +200,11 @@ local function mark(i)
 end
 
 local function undo()
-  local c = table.remove(history)
-  if c then
-    board[c & 127], message = c >> 7, nil
-  else
-    message = "戻せる操作はない"
-  end
+  message = #history == 0 and "戻せる操作はない" or nil
+  repeat
+    local c = table.remove(history)
+    if c then board[c & 127] = c >> 7 & 3 end
+  until not c or c & JOINED == 0
   reveal = false
 end
 
@@ -228,7 +236,7 @@ local function tapPlay(x, y, wasChecked)
     return
   end
   if inside(BOARD, x, y) then
-    return mark((y - BOARD.y) // CELL * N + (x - BOARD.x) // CELL + 1)
+    return mark((y - BOARD.y) // CELL * N + (x - BOARD.x) // CELL + 1, 1, 1)
   end
   local newMode = hit(MODES, x, y)
   if newMode then mode = newMode end
@@ -359,6 +367,38 @@ local function drawFinished()
   drawButton(LIST, "一覧")
 end
 
+-- 眠っている間に飾る額。下の 40px は本体の案内が重なるので空けておく
+local FRAME = { x = 8, y = 8, w = 464, h = 740 }
+local EDGE = 26   -- 額縁の太さ
+local ART = 340   -- 絵の大きさ
+local ART_X, ART_Y = (x4.W - ART) // 2, 128
+
+-- 額縁。左上から光が当たっているように、上と左は薄く、下と右は濃くする。角は斜めに継ぐ
+local function drawFrame()
+  local f = FRAME
+  for k = 0, EDGE - 1 do
+    local solid = k < 4 or k >= EDGE - 3
+    local x, y, w, h = f.x + k, f.y + k, f.w - 2 * k, f.h - 2 * k
+    x4.fill(x, y, w, 1, solid and "black" or "light")
+    x4.fill(x, y, 1, h, solid and "black" or "light")
+    x4.fill(x, y + h - 1, w, 1, solid and "black" or "half")
+    x4.fill(x + w - 1, y, 1, h, solid and "black" or "half")
+  end
+  for k = 0, EDGE - 1 do
+    local right, bottom = f.x + f.w - 1 - k, f.y + f.h - 1 - k
+    for _, x in ipairs({ f.x + k, right - 1 }) do
+      x4.fill(x, f.y + k, 2, 1)
+      x4.fill(x, bottom, 2, 1)
+    end
+  end
+end
+
+local function drawExhibit(p)
+  drawFrame()
+  drawPicture(p, ART_X, ART_Y, ART // N)
+  x4.textCenter(0, 560, x4.W, 90, p.name, "black", "large")
+end
+
 -- ---- 本体から呼ばれる関数 ----
 
 function start(saved)
@@ -391,6 +431,20 @@ function tap(x, y)
   if playing then tapPlay(x, y, wasChecked) else tapMenu(x, y) end
 end
 
+-- 盤面をなぞると、始点から縦か横にまっすぐ、まとめて印を付ける
+function swipe(x1, y1, x2, y2)
+  if not playing or finished() or not inside(BOARD, x1, y1) then return false end
+  local column, row = (x1 - BOARD.x) // CELL, (y1 - BOARD.y) // CELL
+  local across = math.abs(x2 - x1) >= math.abs(y2 - y1)
+  local from = across and column or row
+  local to = across and (x2 - BOARD.x) // CELL or (y2 - BOARD.y) // CELL
+  to = math.max(0, math.min(N - 1, to))  -- 盤面の外まで行ったら、端まで
+  if to == from then return false end
+  checked = false
+  local step = (across and 1 or N) * (to > from and 1 or -1)
+  mark(row * N + column + 1, step, math.abs(to - from) + 1)
+end
+
 -- 解いている間は、左: 戻す　右: 塗ると×の切り替え。一覧ではページをめくる
 function button(name)
   checked = false
@@ -412,4 +466,14 @@ function draw()
     x4.page("play")
     drawPlay()
   end
+end
+
+-- 解いた絵から 1 つを選んで飾る。まだ解いていない絵は、答えが分かってしまうので出さない
+function sleep()
+  local done = {}
+  for _, p in ipairs(puzzles) do
+    if solved[p.name] then done[#done + 1] = p end
+  end
+  if #done == 0 then return false end
+  drawExhibit(done[math.random(#done)])
 end
