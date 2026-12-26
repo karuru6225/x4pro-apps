@@ -5,10 +5,12 @@ local MAX_KEYS = 100
 -- ---- 状態（すべて保存する） ----
 
 local programmer = false
-local expr = {}      -- 押したキーの並び
+local expr = {}      -- 押したキーの並び。底を変えた log は「log 底 (底の式) 」 (値の式) )」と並ぶ
+local tail           -- 底を打っている間だけある。expr は底の式で終わり、値の式はこちらによけておく
 local done = false   -- 「=」を押した直後。次に数字を押したら新しい式になる
 local ans = { math = 0.0, prog = 0 }
-local history = {}   -- 数学モードの計算済みの式（新しいものが後ろ）
+local history = {}   -- 数学モードの計算済みの式（新しいものが後ろ）。{ keys = 空白区切りのキー, value = 答え, ans, degrees = 計算したときのもの }
+local viewing        -- 履歴の一覧を出している間の、ページの番号（1 が新しい）
 local degrees = true
 local base = 10
 local bits = 64
@@ -67,11 +69,17 @@ local function inverse(f)
   end
 end
 
-local function logarithm(b)
-  return function(x)
-    if x <= 0 then fail("計算できない範囲") end
-    return b and math.log(x, b) or math.log(x)
-  end
+local function logarithm(x)
+  if x <= 0 then fail("計算できない範囲") end
+  return math.log(x)
+end
+
+-- 底を指定した log。割り算の誤差で log₅(125) が 3 からずれないよう、整数で合うなら整数にする
+local function logBase(x, b)
+  if b <= 0 or b == 1 then fail("底は1以外の正の数") end
+  local v = logarithm(x) / math.log(b)
+  local r = math.floor(v + 0.5)
+  return math.abs(v - r) < 1e-9 and b ^ r == x and r + 0.0 or v
 end
 
 local FUNCTIONS = {
@@ -85,8 +93,8 @@ local FUNCTIONS = {
   asin = inverse(math.asin),
   acos = inverse(math.acos),
   atan = function(x) return fromAngle(math.atan(x)) end,
-  ln = logarithm(),
-  log = logarithm(10),
+  log = logarithm,  -- 底は、変えなければ e
+  ln = logarithm,   -- キーはもうない。前の版で保存した式のために残す
   ["√"] = function(x)
     if x < 0 then fail("計算できない範囲") end
     return math.sqrt(x)
@@ -130,7 +138,7 @@ local function evaluateMath(keys)
 
   -- 式の最後では、閉じ忘れた括弧を補う
   local function close()
-    if r.peek() == ")" then r.next() elseif r.peek() then fail("式が正しくない") end
+    if r.peek() == ")" then r.next() elseif r.peek() and r.peek() ~= "」" then fail("式が正しくない") end
   end
 
   local function atom()
@@ -141,8 +149,15 @@ local function evaluateMath(keys)
     if t == "e" then return math.exp(1) end
     if t == "Ans" then return ans.math end
     if t == "(" or FUNCTIONS[t] then
+      local b
+      if t == "log" and r.peek() == "底" then
+        r.next()
+        b = sum()
+        if r.next() ~= "」" then fail("式が正しくない") end
+      end
       local v = sum()
       close()
+      if b then return number(logBase(v, b)) end
       return t == "(" and v or number(FUNCTIONS[t](v))
     end
     fail("式が正しくない")
@@ -186,7 +201,7 @@ local function evaluateMath(keys)
         local d = unary()
         if d == 0 then fail("0では割れない") end
         v = number(v / d)
-      elseif t and t ~= "+" and t ~= "−" and t ~= ")" and t ~= "^" and t ~= "!" then
+      elseif t and t ~= "+" and t ~= "−" and t ~= ")" and t ~= "^" and t ~= "!" and t ~= "」" then
         v = number(v * unary())
       else
         return v
@@ -396,7 +411,7 @@ local BINARY = {
 
 local MATH_KEYS = {
   "sin", "cos", "tan", "π", "e",
-  "asin", "acos", "atan", "ln", "log",
+  "asin", "acos", "atan", "底", "log",
   "√", "^", "!", "(", ")",
   "7", "8", "9", "消す", "AC",
   "4", "5", "6", "×", "÷",
@@ -434,6 +449,80 @@ local function lastNumberHas(key)
   return false
 end
 
+-- 後ろに値が要るもの。続けて押せる演算子は、符号の − だけ
+local function opens(key) return key == "(" or key == "底" or key == "」" or key == "NOT" or FUNCTIONS[key] end
+
+-- 式の最後で、値が打ち終わっているか
+local function complete()
+  local last = expr[#expr]
+  return last and not opens(last) and not BINARY[last] and last ~= "E"
+end
+
+-- 打っている底の式の中で、閉じていない括弧の数
+local function baseDepth()
+  local depth, i = 0, #expr
+  while expr[i] ~= "底" do
+    if expr[i] == ")" then depth = depth - 1 elseif expr[i] == "(" or FUNCTIONS[expr[i]] then depth = depth + 1 end
+    i = i - 1
+  end
+  return depth
+end
+
+-- 底を打っている途中でも、値まで含めた式
+local function full()
+  if not tail then return expr end
+  local keys = { table.unpack(expr) }
+  keys[#keys + 1] = "」"
+  return table.move(tail, 1, #tail, #keys + 1, keys)
+end
+
+-- 値の式に戻る。底が空なら e に戻す
+local function finishBase()
+  if not tail then return end
+  if expr[#expr] == "底" then
+    expr[#expr] = nil
+    table.move(tail, 1, #tail, #expr + 1, expr)
+  else
+    expr = full()
+  end
+  tail = nil
+end
+
+-- 今いる括弧が log( なら、その位置
+local function enclosingLog()
+  local depth, i = 0, #expr
+  while i > 0 do
+    local k = expr[i]
+    if k == ")" then
+      depth = depth + 1
+    elseif k == "」" then
+      while expr[i] ~= "底" do i = i - 1 end
+    elseif k == "(" or FUNCTIONS[k] then
+      if depth == 0 then return k == "log" and i end
+      depth = depth - 1
+    end
+    i = i - 1
+  end
+end
+
+local function editBase()
+  if tail then return finishBase() end
+  local at = not done and enclosingLog()
+  if not at then
+    message = "log( の中で押す"
+    return
+  end
+  local stop = at  -- 底の式の最後
+  if expr[at + 1] == "底" then
+    while expr[stop + 1] ~= "」" do stop = stop + 1 end
+    tail = table.move(expr, stop + 2, #expr, 1, {})
+  else
+    tail = table.move(expr, at + 1, #expr, 1, {})
+  end
+  expr = table.move(expr, 1, stop, 1, {})
+  if stop == at then expr[at + 1] = "底" end
+end
+
 local function addOperator(key)
   if #expr == 0 and key ~= "−" then expr[1] = "Ans" end
   local last = expr[#expr]
@@ -443,22 +532,27 @@ local function addOperator(key)
       return
     end
     expr[#expr] = nil
-  elseif last == "(" or FUNCTIONS[last] or last == "NOT" then
+  elseif opens(last) then
     if key ~= "−" then return end
   elseif BINARY[last] and not (key == "−" and last ~= "+" and last ~= "−") then
     -- 続けて押したら押し直しとみなす。「×−」のような符号は残す
     while BINARY[expr[#expr]] do expr[#expr] = nil end
-    if #expr == 0 and key ~= "−" then return end
+    if (#expr == 0 or opens(expr[#expr])) and key ~= "−" then return end
   end
   expr[#expr + 1] = key
 end
 
 local function add(key)
+  if key == "底" then return editBase() end
+  if tail and baseDepth() == 0 and (key == ")" or key == "(" and complete()) then  -- 底の後の「(」は、値の始まり
+    if complete() then finishBase() end
+    return
+  end
   if done then
     done = false
     expr = (BINARY[key] or key == "!") and { "Ans" } or {}
   end
-  if #expr >= MAX_KEYS then
+  if #full() >= MAX_KEYS then
     message = "これ以上は入らない"
     return
   end
@@ -482,6 +576,7 @@ local show  -- 式の表示
 
 local function equals()
   if done or #expr == 0 then return end
+  finishBase()
   local v, reason = evaluate(expr)
   if not v then
     message = reason.text
@@ -490,9 +585,9 @@ local function equals()
   if programmer then
     ans.prog = v
   else
+    history[#history + 1] = { keys = table.concat(expr, " "), value = v, ans = ans.math, degrees = degrees }
     ans.math = v
-    history[#history + 1] = show(expr) .. " = " .. formatMath(v)
-    if #history > 20 then table.remove(history, 1) end
+    if #history > 50 then table.remove(history, 1) end
   end
   done = true
 end
@@ -500,6 +595,10 @@ end
 local function erase()
   if done then
     done = false  -- 式に戻って直せるようにする
+  elseif tail and expr[#expr] == "底" then
+    finishBase()
+  elseif expr[#expr] == "」" then
+    editBase()  -- 値が空になったら、底に戻る
   else
     expr[#expr] = nil
   end
@@ -529,15 +628,16 @@ local function press(key)
   message = nil
   if key == "=" then equals()
   elseif key == "消す" then erase()
-  elseif key == "AC" then expr, done = {}, false
+  elseif key == "AC" then expr, tail, done = {}, nil, false
   elseif key == "幅" then bits = bits == 8 and 64 or bits // 2
   elseif key == "符号" then signed = not signed
   else add(key) end
 end
 
 local function setMode(on)
+  viewing = nil
   if programmer == on then return end
-  programmer, expr, done, message = on, {}, false, nil
+  programmer, expr, tail, done, message = on, {}, nil, false, nil
 end
 
 -- ---- 配置 ----
@@ -555,8 +655,12 @@ local TABS = {
   { x = 88, y = 6, w = 164, h = 48, label = "プログラマー", on = function() return programmer end, press = function() setMode(true) end },
 }
 local ANGLES = {
-  { x = 306, y = 6, w = 82, h = 48, label = "DEG", on = function() return degrees end, press = function() degrees = true end },
-  { x = 390, y = 6, w = 82, h = 48, label = "RAD", on = function() return not degrees end, press = function() degrees = false end },
+  {
+    x = 256, y = 6, w = 82, h = 48, label = "履歴", on = function() return viewing ~= nil end,
+    press = function() viewing = not viewing and 1 or nil end,
+  },
+  { x = 342, y = 6, w = 64, h = 48, label = "DEG", on = function() return degrees end, press = function() degrees = true end },
+  { x = 408, y = 6, w = 64, h = 48, label = "RAD", on = function() return not degrees end, press = function() degrees = false end },
 }
 local BASES = {}
 for i, b in ipairs({ 16, 10, 8, 2 }) do
@@ -566,11 +670,62 @@ for i, b in ipairs({ 16, 10, 8, 2 }) do
   }
 end
 
+-- 履歴の一覧。押すと、その式を呼び戻す
+local ROWS, ROW_TOP, ROW_H = 8, 62, 84
+
+local function pages() return math.max(1, (#history + ROWS - 1) // ROWS) end
+local function turn(step) viewing = math.max(1, math.min(pages(), viewing + step)) end
+
+local HISTORY_KEYS = {
+  { x = 6, y = 740, w = 120, h = 52, label = "新しい", press = function() turn(-1) end },
+  { x = 128, y = 740, w = 120, h = 52, label = "古い", press = function() turn(1) end },
+  { x = 354, y = 740, w = 120, h = 52, label = "戻る", press = function() viewing = nil end },
+}
+
+local function rowItem(row) return history[#history - (viewing - 1) * ROWS - row] end
+
+local function split(item)
+  local keys = {}
+  for k in item.keys:gmatch("%S+") do keys[#keys + 1] = k end
+  return keys
+end
+
+local function recall(item)
+  -- 同じ答えになるよう、Ans と角度の単位も戻す
+  expr, tail, done, ans.math, degrees = split(item), nil, false, item.ans, item.degrees
+  viewing = nil
+end
+
 local function inside(r, x, y)
   return x >= r.x and x < r.x + r.w and y >= r.y and y < r.y + r.h
 end
 
 -- ---- 描画 ----
+
+-- 文字列の中で、下付きにする所を \1 と \2 で囲む。f(文字, 下付きか) を順に呼ぶ
+local function eachRun(s, f)
+  local sub = false
+  for run, mark in (s .. "\2"):gmatch("([^\1\2]*)([\1\2])") do
+    if run ~= "" then f(run, sub) end
+    sub = mark == "\1"
+  end
+end
+
+local function subFont(font) return font == "title" and "text" or font end
+
+local function richWidth(s, font)
+  local w = 0
+  eachRun(s, function(run, sub) w = w + x4.textWidth(run, sub and subFont(font) or font) end)
+  return w
+end
+
+local function richText(x, y, s, font)
+  eachRun(s, function(run, sub)
+    local f = sub and subFont(font) or font
+    x4.text(x, sub and y + (font == "title" and 17 or 7) or y, run, "black", f)
+    x = x + x4.textWidth(run, f)
+  end)
+end
 
 local function drawButton(r, label, on, font)
   if on then x4.fill(r.x, r.y, r.w, r.h) else x4.frame(r.x, r.y, r.w, r.h, 2) end
@@ -578,16 +733,19 @@ local function drawButton(r, label, on, font)
 end
 
 local function textRight(y, s, font)
-  x4.text(LEFT + WIDTH - x4.textWidth(s, font), y, s, "black", font)
+  richText(LEFT + WIDTH - richWidth(s, font), y, s, font)
 end
 
 local function showParts(keys)
-  local parts = {}
+  local parts, sub = {}, false
   for i, k in ipairs(keys) do
-    if FUNCTIONS[k] then k = k .. "("
+    if k == "log" then k = keys[i + 1] == "底" and "log" or "log\1e\2("
+    elseif k == "底" then k, sub = keys[i + 1] == "」" and "□" or "", true
+    elseif k == "」" then k, sub = "(", false
+    elseif FUNCTIONS[k] then k = k .. "("
     elseif k == "NOT" then k = "NOT "
     elseif #k > 1 and BINARY[k] and programmer and k ~= "×" and k ~= "÷" and k ~= "−" then k = " " .. k .. " " end
-    parts[i] = k
+    parts[i] = sub and k ~= "" and "\1" .. k .. "\2" or k
   end
   return parts
 end
@@ -596,16 +754,21 @@ function show(keys) return table.concat(showParts(keys)) end
 
 -- 幅に入らなければ前を省いて … を付ける。cut なら、入っても付ける
 local function fitTail(s, font, cut)
-  if not cut and x4.textWidth(s, font) <= WIDTH then return s end
-  while x4.textWidth("…" .. s, font) > WIDTH do s = s:sub(utf8.offset(s, 2)) end
-  return "…" .. s
+  if not cut and richWidth(s, font) <= WIDTH then return s end
+  local head = "…"
+  while richWidth(head .. s, font) > WIDTH do
+    local first = s:byte()
+    if first == 1 then head = "…\1" elseif first == 2 then head = "…" end
+    s = s:sub(utf8.offset(s, 2))
+  end
+  return head .. s
 end
 
 -- 「sin(」などを途中で切らないようキー単位で折り返して、最後の count 行を返す
 local function wrapParts(parts, font, count)
   local lines, line, width = {}, "", 0
   for _, ch in ipairs(parts) do
-    local w = x4.textWidth(ch, font)
+    local w = richWidth(ch, font)
     if width + w > WIDTH then
       lines[#lines + 1], line, width = line, "", 0
     end
@@ -622,17 +785,31 @@ end
 local function drawMath()
   local shown = #history - (done and 1 or 0)
   for i = 0, 1 do
-    local text = history[shown - i]
-    if text then textRight(94 - i * 30, fitTail(text, "text")) end
+    local item = history[shown - i]
+    if item then textRight(94 - i * 30, fitTail(show(split(item)) .. " = " .. formatMath(item.value), "text")) end
   end
-  for i, line in ipairs(wrapParts(showParts(expr), "title", 2)) do x4.text(LEFT, 134 + (i - 1) * 42, line, "black", "title") end
+  for i, line in ipairs(wrapParts(showParts(full()), "title", 2)) do richText(LEFT, 134 + (i - 1) * 42, line, "title") end
 
   if message then return textRight(250, message, "title") end
-  local v = done and ans.math or evaluate(expr)
+  local v = done and ans.math or evaluate(full())
   if not v then return end
   local text = formatMath(v)
   local large = x4.textWidth(text, "large") <= WIDTH
   textRight(large and 240 or 254, text, large and "large" or "title")
+end
+
+local function drawHistory()
+  if #history == 0 then x4.text(LEFT, ROW_TOP + 20, "まだ計算していない") end
+  for row = 0, ROWS - 1 do
+    local item = rowItem(row)
+    if not item then break end
+    local y = ROW_TOP + row * ROW_H
+    richText(LEFT, y + 8, fitTail(show(split(item)), "text"), "text")
+    textRight(y + 43, "= " .. formatMath(item.value), "title")
+    x4.fill(LEFT, y + ROW_H - 2, WIDTH, 1)
+  end
+  for _, r in ipairs(HISTORY_KEYS) do drawButton(r, r.label) end
+  x4.textCenter(250, 740, 102, 52, viewing .. " / " .. pages())
 end
 
 local function drawProg()
@@ -682,7 +859,7 @@ local function drawKeys()
       x4.textCenter(r.x, r.y + 5, r.w, 30, "符号")
       x4.textCenter(r.x, r.y + 33, r.w, 30, signed and "あり" or "なし")
     else
-      drawButton(r, label, key == "=", (digit or #label <= 3 and not label:match("%w")) and "title" or "text")
+      drawButton(r, label, key == "=" or key == "底" and tail ~= nil, (digit or #label <= 3 and not label:match("%w")) and "title" or "text")
     end
   end
 end
@@ -692,12 +869,20 @@ end
 function start(saved)
   if not saved then return end
   programmer, expr, done, ans, history = saved.programmer, saved.expr, saved.done, saved.ans, saved.history
+  tail, viewing = saved.tail, saved.viewing
+  -- 公開前の版で保存した、底の書き方が違う式は捨てる
+  local text = " " .. table.concat(expr, " ")
+  if select(2, text:gsub("底", "")) ~= select(2, text:gsub("」", "")) + (tail and 1 or 0) then expr, tail, done = {}, nil, false end
+  -- 前の版の履歴は、表示用の文字列しか残っていない
+  for i = #history, 1, -1 do
+    if type(history[i]) == "string" then table.remove(history, i) end
+  end
   degrees, base, bits, signed = saved.degrees, saved.base, saved.bits, saved.signed
 end
 
 function save()
   return {
-    programmer = programmer, expr = expr, done = done, ans = ans, history = history,
+    programmer = programmer, expr = expr, tail = tail, viewing = viewing, done = done, ans = ans, history = history,
     degrees = degrees, base = base, bits = bits, signed = signed,
   }
 end
@@ -711,20 +896,30 @@ function tap(x, y)
       end
     end
   end
+  if viewing then
+    for _, r in ipairs(HISTORY_KEYS) do
+      if inside(r, x, y) then return r.press() end
+    end
+    local row = (y - ROW_TOP) // ROW_H
+    local item = row >= 0 and row < ROWS and rowItem(row)
+    return item and recall(item)
+  end
   for i, key in ipairs(programmer and PROG_KEYS or MATH_KEYS) do
     if inside(keyRect(i), x, y) then return press(key) end
   end
 end
 
--- 左: 消す　右: =
+-- 左: 消す　右: =　履歴では、左: 新しい　右: 古い
 function button(name)
+  if viewing then return turn(name == "left" and -1 or 1) end
   press(name == "left" and "消す" or "=")
 end
 
 function draw()
-  x4.page(programmer and "programmer" or "math")
+  x4.page(viewing and "history" or programmer and "programmer" or "math")
   for _, r in ipairs(TABS) do drawButton(r, r.label, r.on()) end
   for _, r in ipairs(programmer and BASES or ANGLES) do drawButton(r, r.label, r.on()) end
+  if viewing then return drawHistory() end
   if programmer then drawProg() else drawMath() end
   drawKeys()
 end
