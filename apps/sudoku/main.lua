@@ -161,7 +161,7 @@ local function current() return gameOf(grade, shelves[grade].record) end
 local MARGIN = 6
 local WIDTH = x4.W - MARGIN * 2
 local CELL = WIDTH // 9
-local BOARD = { x = MARGIN, y = 58, w = WIDTH, h = WIDTH }
+local BOARD = { x = MARGIN, y = 68, w = WIDTH, h = WIDTH }
 local NEXT = { x = MARGIN, y = 700, w = 232, h = 80 }
 local LIST = { x = MARGIN + 236, y = 700, w = 232, h = 80 }
 local KEYS, TOOLS, SHELVES, STEPS = {}, {}, {}, {}
@@ -315,14 +315,8 @@ local function textRight(right, y, s)
   x4.text(right - x4.textWidth(s), y, s)
 end
 
-local function header(title)
-  x4.text(MARGIN + 2, 16, title, "black", "title")
-  local battery = x4.battery()
-  if battery then textRight(x4.W - MARGIN - 2, 20, "電池 " .. battery .. "%") end
-end
-
 local function drawMenu()
-  header("数独")
+  x4.statusBar("数独")
   for g, r in ipairs(SHELVES) do
     local shelf = shelves[g]
     local game = gameOf(g, shelf.record)
@@ -377,7 +371,7 @@ local function drawBoard(game)
 end
 
 local function drawPlay(game, solved)
-  header(GRADES[grade].name .. " No." .. game.r.number)
+  x4.statusBar(GRADES[grade].name .. " No." .. game.r.number)
   drawBoard(game)
   if solved then
     x4.textCenter(0, 570, x4.W, 90, "完成", "black", "large")
@@ -385,7 +379,7 @@ local function drawPlay(game, solved)
     drawButton(LIST, "一覧")
     return
   end
-  x4.text(MARGIN + 2, 545, message or "残り" .. game:countEmpty() .. "マス")
+  x4.text(MARGIN + 2, 550, message or "残り" .. game:countEmpty() .. "マス")
   for d = 1, 9 do
     local r = KEYS[d]
     local used = game:countDigit(d) >= 9  -- 9 個とも置いた数字

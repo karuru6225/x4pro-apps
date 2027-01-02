@@ -258,12 +258,6 @@ local function textRight(right, y, s, ink)
   x4.text(right - x4.textWidth(s), y, s, ink)
 end
 
-local function header(title)
-  x4.text(8, 12, title, "black", "title")
-  local battery = x4.battery()
-  if battery then textRight(x4.W - 8, 16, "電池 " .. battery .. "%") end
-end
-
 local function drawPicture(p, x, y, dot)
   for i, on in ipairs(p.answer) do
     if on then x4.fill(x + (i - 1) % N * dot, y + (i - 1) // N * dot, dot, dot) end
@@ -271,12 +265,12 @@ local function drawPicture(p, x, y, dot)
 end
 
 local function drawMenu()
-  header("ピクロス")
+  x4.statusBar("ピクロス")
   local count = 0
   for _, p in ipairs(puzzles) do
     if solved[p.name] then count = count + 1 end
   end
-  x4.text(8, 62, count .. " / " .. #puzzles .. " 完成")
+  x4.text(8, 72, count .. " / " .. #puzzles .. " 完成")
   for k = 0, PER_PAGE - 1 do
     local number = (page - 1) * PER_PAGE + k + 1
     local p = puzzles[number]
@@ -349,7 +343,7 @@ local function drawBoard()
 end
 
 local function drawPlay()
-  header("No." .. current)
+  x4.statusBar("No." .. current)
   drawClues()
   drawBoard()
   x4.text(8, 568, message or "塗った数 " .. countFilled() .. " / " .. puzzle().total)
@@ -359,7 +353,7 @@ local function drawPlay()
 end
 
 local function drawFinished()
-  header("No." .. current)
+  x4.statusBar("No." .. current)
   drawPicture(puzzle(), 40, 90, 40)
   x4.textCenter(0, 506, x4.W, 90, puzzle().name, "black", "large")
   drawButton(AGAIN, "もう一度解く")

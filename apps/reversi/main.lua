@@ -433,7 +433,7 @@ end
 
 local CELL = 56
 local BOARD = { x = 16, y = 150, w = CELL * 8, h = CELL * 8 }
-local PANELS = { { x = 6, y = 58, w = 232, h = 76 }, { x = 242, y = 58, w = 232, h = 76 } }
+local PANELS = { { x = 6, y = 68, w = 232, h = 72 }, { x = 242, y = 68, w = 232, h = 72 } }
 local PASS = { x = 6, y = 646, w = 468, h = 54 }
 local TOOLS = {}
 for i = 0, 2 do TOOLS[i + 1] = { x = 6 + i * 157, y = 712, w = 154, h = 72 } end
@@ -508,12 +508,6 @@ end
 
 local function textRight(right, y, s, ink, font)
   x4.text(right - x4.textWidth(s, font), y, s, ink, font)
-end
-
-local function header(title)
-  x4.text(8, 12, title, "black", "title")
-  local battery = x4.battery()
-  if battery then textRight(x4.W - 8, 16, "電池 " .. battery .. "%") end
 end
 
 -- 半径ごとの、円の各段の幅の半分
@@ -616,7 +610,7 @@ local function drawLegend()
 end
 
 local function drawPlay()
-  header(versus() and "AI " .. LEVELS[game.level] or "2人で対局")
+  x4.statusBar(versus() and "AI " .. LEVELS[game.level] or "2人で対局")
   drawPanels()
   drawBoard()
   x4.text(8, 616, status())
@@ -636,7 +630,7 @@ local function recordText(level)
 end
 
 local function drawFinished()
-  header(versus() and "AI " .. LEVELS[game.level] or "2人で対局")
+  x4.statusBar(versus() and "AI " .. LEVELS[game.level] or "2人で対局")
   drawPanels()
   drawBoard()
   local black, white = count(discs[BLACK]), count(discs[WHITE])
@@ -652,8 +646,8 @@ local function drawFinished()
 end
 
 local function drawMenu()
-  header("リバーシ")
-  x4.text(8, 68, "相手")
+  x4.statusBar("リバーシ")
+  x4.text(8, 73, "相手")
   for i, r in ipairs(LEVEL_BUTTONS) do drawButton(r, LEVELS[i], settings.level == i) end
   local alone = settings.level ~= PAIR
   if alone then

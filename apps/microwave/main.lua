@@ -1,6 +1,6 @@
 -- レンジ計算。水を温めるのに要る熱 ÷（出力 × 熱になる割合）で、温める時間を出す
 local DIGIT_W, COLON_W = 104, 48  -- digits.txt は時計と同じもの。tools/gen_clock_digits.ps1 が作る
-local TIME_Y = 54
+local TIME_Y = 78
 local WATER = 4.2  -- 水 1g を 1℃ 温める熱（J）
 local glyphs = {}
 
@@ -27,7 +27,7 @@ local ROWS = {
   {id = "watts", label = "出力", unit = "W", list = {200, 300, 500, 600, 700, 800, 900, 1000}},
   {id = "percent", label = "熱になる割合", unit = "%", list = range(40, 90, 5)},
 }
-local ROW_Y, ROW_H, KEY_W, KEY_H = 340, 82, 76, 70
+local ROW_Y, ROW_H, KEY_W, KEY_H = 356, 79, 76, 68
 local MINUS_X, PLUS_X = 296, 380
 
 local function rowY(i) return ROW_Y + (i - 1) * ROW_H end
@@ -99,13 +99,14 @@ local function drawKey(x, y, plus)
 end
 
 function draw()
+  x4.statusBar("レンジ計算")
   if value.to > value.from then
     local seconds = roundedSeconds()
     drawDigits(string.format("%d:%02d", seconds // 60, seconds % 60))
-    x4.textCenter(0, 246, x4.W, 36, string.format("%dg × %.1f × %d℃ ＝ %.0fJ", value.grams, WATER, value.to - value.from, heat()))
-    x4.textCenter(0, 284, x4.W, 36, string.format("÷（%dW × %d%%）＝ %.0f秒", value.watts, value.percent, exactSeconds()))
+    x4.textCenter(0, 268, x4.W, 36, string.format("%dg × %.1f × %d℃ ＝ %.0fJ", value.grams, WATER, value.to - value.from, heat()))
+    x4.textCenter(0, 304, x4.W, 36, string.format("÷（%dW × %d%%）＝ %.0f秒", value.watts, value.percent, exactSeconds()))
   else
-    x4.textCenter(0, 110, x4.W, 80, "温めなくていい", "black", "large")
+    x4.textCenter(0, 134, x4.W, 80, "温めなくていい", "black", "large")
   end
   for i, row in ipairs(ROWS) do
     local y = rowY(i)

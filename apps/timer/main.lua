@@ -154,6 +154,7 @@ local function drawKeys()
 end
 
 function draw()
+  x4.statusBar("タイマー")
   if not check() then
     x4.page("unset")
     x4.textCenter(0, 340, x4.W, 40, "時刻をまだ合わせていない。")
@@ -163,11 +164,10 @@ function draw()
   x4.page(phase)
   drawKeys()
   if phase == "set" then
-    x4.textCenter(0, 50, x4.W, 50, "タイマー", "black", "title")
     drawDigits(clockText(length))
     x4.textCenter(0, 746, x4.W, 40, "音は出ない。画面とライトの点滅で知らせる")
   elseif phase == "done" then
-    x4.fill(0, 0, x4.W, 440)
+    x4.fill(0, 62, x4.W, 378)
     x4.textCenter(0, 130, x4.W, 80, "時間です", "white", "large")
     x4.textCenter(0, 250, x4.W, 50, clockText(total) .. " たった", "white", "title")
     x4.textCenter(0, 310, x4.W, 50, stopText() .. " に終了", "white", "title")
@@ -176,7 +176,7 @@ function draw()
     local step = stepOf(seconds)
     local shown = (seconds + step - 1) // step * step
     if shown > 600 then drawDigits(tostring(shown // 60), "分") else drawDigits(clockText(shown)) end
-    x4.textCenter(0, 50, x4.W, 50, phase == "run" and "残り" or "一時停止中", "black", "title")
+    x4.textCenter(0, 82, x4.W, 50, phase == "run" and "残り" or "一時停止中", "black", "title")
     if phase == "run" then
       x4.textCenter(0, 380, x4.W, 50, stopText() .. " に終わる", "black", "title")
       x4.redraw((seconds - 1) % step + 1)

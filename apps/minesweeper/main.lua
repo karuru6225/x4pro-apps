@@ -205,13 +205,13 @@ local MODES = { { x = 6, y = 706, w = 174, h = 88 }, { x = 184, y = 706, w = 174
 local MENU = { x = 362, y = 706, w = 112, h = 88 }
 local HALVES = { { x = 6, y = 706, w = 232, h = 88 }, { x = 242, y = 706, w = 232, h = 88 } }
 local CARDS = {}
-for i = 1, 3 do CARDS[i] = { x = 6, y = i * 172 - 108, w = 468, h = 164 } end
+for i = 1, 3 do CARDS[i] = { x = 6, y = i * 172 - 104, w = 468, h = 164 } end
 local GIVE_UP = { x = 6, y = 706, w = 468, h = 88 }
 
--- 盤面の左上。60〜658 の中央に置く
+-- 盤面の左上。66〜664 の中央に置く
 local function corner()
   local l = LEVELS[level]
-  return (x4.W - l.w * l.cell) // 2, 60 + (598 - l.h * l.cell) // 2
+  return (x4.W - l.w * l.cell) // 2, 66 + (598 - l.h * l.cell) // 2
 end
 
 local function inside(r, x, y)
@@ -362,11 +362,6 @@ local function drawBoard()
   for k = 0, l.h do x4.fill(left, top + k * s, l.w * s + 1, 1) end
 end
 
-local function battery()
-  local percent = x4.battery()
-  return percent and "電池 " .. percent .. "%" or ""
-end
-
 local function hint()
   local g = game()
   if g.state == "hit" then return "地雷を踏んだ。戻れば続きから解ける" end
@@ -385,9 +380,11 @@ end
 
 local function drawPlay()
   local g, l = game(), LEVELS[level]
-  local right = 0
+  local right
   if g.state == "won" or g.state == "lost" then
-    x4.text(10, 14, g.state == "won" and "完成" or "負け", "black", "title")
+    local text = g.state == "won" and "完成" or "負け"
+    x4.text(10, 14, text, "black", "title")
+    right = 10 + x4.textWidth(text, "title")
   else
     local rest = "残り " .. l.mines - count(g.cells, FLAG)
     drawMine(4, 4, 46, "black", "white")
@@ -395,8 +392,9 @@ local function drawPlay()
     right = 54 + x4.textWidth(rest, "title")
   end
   local name = l.name .. " No." .. g.number
-  local full = name .. "　" .. battery()
-  textRight(470, 18, 470 - x4.textWidth(full) > right + 12 and full or name)
+  if right + 14 + x4.textWidth(name) > 296 then name = "No." .. g.number end  -- 電池の手前で切れないように
+  x4.text(right + 14, 18, name)
+  x4.statusBar()
   drawBoard()
   x4.text(10, 673, hint())
   if g.state == "play" then
@@ -413,8 +411,7 @@ local function drawPlay()
 end
 
 local function drawMenu()
-  x4.text(8, 14, "マインスイーパー", "black", "title")
-  textRight(472, 18, battery())
+  x4.statusBar("マインスイーパー")
   for i, l in ipairs(LEVELS) do
     local r, g, record = CARDS[i], games[i], records[i]
     x4.frame(r.x, r.y, r.w, r.h, 2)

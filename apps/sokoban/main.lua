@@ -410,12 +410,6 @@ local function textRight(right, y, s, ink)
   x4.text(right - x4.textWidth(s), y, s, ink)
 end
 
-local function header(title)
-  x4.text(8, 12, title, "black", "title")
-  local battery = x4.battery()
-  if battery then textRight(x4.W - 8, 16, "電池 " .. battery .. "%") end
-end
-
 local function disc(cx, cy, r, ink)
   local from, half = -r, nil
   for dy = -r, r + 1 do
@@ -506,9 +500,9 @@ local function counts()
 end
 
 local function drawPlay()
-  header("No." .. current)
-  x4.text(8, 62, "押した回数 " .. pushes)
-  textRight(x4.W - 8, 62, counts())
+  x4.statusBar("No." .. current)
+  x4.text(8, 72, "押した回数 " .. pushes)
+  textRight(x4.W - 8, 72, counts())
   drawBoard()
   local text = message
   if not text then
@@ -524,9 +518,9 @@ local function drawPlay()
 end
 
 local function drawFinished()
-  header("No." .. current .. "　完成")
-  x4.text(8, 62, "押した回数 " .. pushes)
-  textRight(x4.W - 8, 62, pushes <= level().best and "★ 最少で完成" or counts())
+  x4.statusBar("No." .. current .. "　完成")
+  x4.text(8, 72, "押した回数 " .. pushes)
+  textRight(x4.W - 8, 72, pushes <= level().best and "★ 最少で完成" or counts())
   drawBoard()
 end
 
@@ -550,15 +544,15 @@ local function drawMap(l, x, y, dot)
 end
 
 local function drawMenu()
-  header("倉庫番")
+  x4.statusBar("倉庫番")
   local count, perfect = 0, 0
   for _, l in ipairs(levels) do
     local mine = solved[l.id]
     if mine then count = count + 1 end
     if mine and mine <= l.best then perfect = perfect + 1 end
   end
-  x4.text(8, 62, count .. " / " .. #levels .. " 完成")
-  textRight(x4.W - 8, 62, "★ 最少で完成 " .. perfect)
+  x4.text(8, 72, count .. " / " .. #levels .. " 完成")
+  textRight(x4.W - 8, 72, "★ 最少で完成 " .. perfect)
   for k = 0, PER_PAGE - 1 do
     local number = (page - 1) * PER_PAGE + k + 1
     local l = levels[number]

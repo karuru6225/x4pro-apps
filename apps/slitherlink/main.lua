@@ -190,7 +190,7 @@ local AGAIN = { x = 6, y = 610, w = 468, h = 76 }
 local NEXT = { x = 6, y = 700, w = 232, h = 80 }
 local LIST = { x = 242, y = 700, w = 232, h = 80 }
 local TABS = {}
-for i = 0, 2 do TABS[i + 1] = { x = 6 + i * 157, y = 62, w = 154, h = 60 } end
+for i = 0, 2 do TABS[i + 1] = { x = 6 + i * 157, y = 68, w = 154, h = 58 } end
 
 local function tileRect(k)  -- k は 0 から
   return { x = 6 + k % 4 * 118, y = 134 + k // 4 * 109, w = 114, h = 105 }
@@ -293,15 +293,6 @@ local function drawButton(r, label, on)
   x4.textCenter(r.x, r.y, r.w, r.h, label, on and "white" or "black")
 end
 
-local function header(title)
-  x4.text(8, 12, title, "black", "title")
-  local battery = x4.battery()
-  if battery then
-    local s = "電池 " .. battery .. "%"
-    x4.text(x4.W - 8 - x4.textWidth(s), 16, s)
-  end
-end
-
 -- (x, y) を左上にして、大きさ n・1 区画 cell の輪を太さ t で描く。isLine(辺) が真の辺だけ
 local function drawLines(n, x, y, cell, t, isLine)
   local e = 0
@@ -320,7 +311,7 @@ local function drawLines(n, x, y, cell, t, isLine)
 end
 
 local function drawMenu()
-  header("スリザーリンク")
+  x4.statusBar("スリザーリンク")
   for i, r in ipairs(TABS) do
     local done = 0
     for _, number in ipairs(groups[i]) do
@@ -407,7 +398,7 @@ end
 local function title() return LEVEL_NAMES[puzzle().level] .. " " .. puzzle().index end
 
 local function drawPlay(s)
-  header(title())
+  x4.statusBar(title())
   drawBoard(s)
   x4.text(8, 566, status(s))
   drawButton(MODES[LINE], "━ 線", mode == LINE)
@@ -416,7 +407,7 @@ local function drawPlay(s)
 end
 
 local function drawFinished(s)
-  header(title())
+  x4.statusBar(title())
   drawInside()
   drawBoard(s)
   x4.textCenter(0, 546, x4.W, 50, "完成", "black", "title")

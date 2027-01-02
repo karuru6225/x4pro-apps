@@ -23,6 +23,7 @@ local function drawTime(s)
 end
 
 function draw()
+  x4.statusBar("時計")
   local t = x4.now()
   if not t then
     drawTime("--:--")

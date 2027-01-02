@@ -651,21 +651,21 @@ local function keyRect(i)
 end
 
 local TABS = {
-  { x = 6, y = 6, w = 80, h = 48, label = "数学", on = function() return not programmer end, press = function() setMode(false) end },
-  { x = 88, y = 6, w = 164, h = 48, label = "プログラマー", on = function() return programmer end, press = function() setMode(true) end },
+  { x = 2, y = 5, w = 54, h = 48, label = "数学", icon = "root", on = function() return not programmer end, press = function() setMode(false) end },
+  { x = 58, y = 5, w = 54, h = 48, label = "プログラマー", icon = "bits", on = function() return programmer end, press = function() setMode(true) end },
 }
 local ANGLES = {
   {
-    x = 256, y = 6, w = 82, h = 48, label = "履歴", on = function() return viewing ~= nil end,
+    x = 114, y = 5, w = 54, h = 48, label = "履歴", icon = "clock", on = function() return viewing ~= nil end,
     press = function() viewing = not viewing and 1 or nil end,
   },
-  { x = 342, y = 6, w = 64, h = 48, label = "DEG", on = function() return degrees end, press = function() degrees = true end },
-  { x = 408, y = 6, w = 64, h = 48, label = "RAD", on = function() return not degrees end, press = function() degrees = false end },
+  { x = 170, y = 5, w = 66, h = 48, label = "DEG", on = function() return degrees end, press = function() degrees = true end },
+  { x = 238, y = 5, w = 66, h = 48, label = "RAD", on = function() return not degrees end, press = function() degrees = false end },
 }
 local BASES = {}
 for i, b in ipairs({ 16, 10, 8, 2 }) do
   BASES[i] = {
-    x = 264 + (i - 1) * 53, y = 6, w = 51, h = 48, label = b,
+    x = 118 + (i - 1) * 47, y = 5, w = 45, h = 48, label = b,
     on = function() return base == b end, press = function() setBase(b) end,
   }
 end
@@ -732,6 +732,48 @@ local function drawButton(r, label, on, font)
   x4.textCenter(r.x, r.y, r.w, r.h, label, on and "white" or "black", font)
 end
 
+-- 太さ 3 の線
+local function line(x1, y1, x2, y2, ink)
+  local n = math.max(math.abs(x2 - x1), math.abs(y2 - y1))
+  for i = 0, n do x4.fill(x1 + (x2 - x1) * i / n - 1, y1 + (y2 - y1) * i / n - 1, 3, 3, ink) end
+end
+
+-- 画面を切り替えるボタンの絵。(x, y) が中心
+local ICONS = {}
+
+function ICONS.root(x, y, ink)  -- √x
+  line(x - 19, y + 2, x - 14, y - 1, ink)
+  line(x - 14, y - 1, x - 8, y + 13, ink)
+  line(x - 8, y + 13, x - 1, y - 14, ink)
+  x4.fill(x - 2, y - 15, 22, 3, ink)
+  line(x + 4, y - 4, x + 15, y + 11, ink)
+  line(x + 15, y - 4, x + 4, y + 11, ink)
+end
+
+function ICONS.bits(x, y, ink)  -- 01 と 10
+  for _, at in ipairs({ { -15, -19 }, { 3, 3 } }) do x4.frame(x + at[1], y + at[2], 12, 17, 3, ink) end
+  for _, at in ipairs({ { 3, -19 }, { -15, 3 } }) do
+    x4.fill(x + at[1] + 4, y + at[2], 4, 17, ink)
+    x4.fill(x + at[1] + 1, y + at[2] + 3, 4, 3, ink)
+  end
+end
+
+function ICONS.clock(x, y, ink)  -- 左回りの矢印が付いた時計
+  for a = -140, 180, 2 do
+    local r = math.rad(a)
+    x4.fill(x + math.cos(r) * 16 + 0.5, y + math.sin(r) * 16 - 0.5, 3, 3, ink)
+  end
+  line(x + 1, y - 9, x + 1, y + 1, ink)
+  line(x + 1, y + 1, x + 8, y + 5, ink)
+  for i = 0, 8 do x4.fill(x - 19, y - 14 + i, i + 1, 1, ink) end
+end
+
+local function drawTab(r)
+  if not r.icon then return drawButton(r, r.label, r.on()) end
+  drawButton(r, "", r.on())
+  ICONS[r.icon](r.x + r.w // 2, r.y + r.h // 2, r.on() and "white" or "black")
+end
+
 local function textRight(y, s, font)
   richText(LEFT + WIDTH - richWidth(s, font), y, s, font)
 end
@@ -786,7 +828,7 @@ local function drawMath()
   local shown = #history - (done and 1 or 0)
   for i = 0, 1 do
     local item = history[shown - i]
-    if item then textRight(94 - i * 30, fitTail(show(split(item)) .. " = " .. formatMath(item.value), "text")) end
+    if item then textRight(98 - i * 27, fitTail(show(split(item)) .. " = " .. formatMath(item.value), "text")) end
   end
   for i, line in ipairs(wrapParts(showParts(full()), "title", 2)) do richText(LEFT, 134 + (i - 1) * 42, line, "title") end
 
@@ -813,7 +855,7 @@ local function drawHistory()
 end
 
 local function drawProg()
-  x4.text(LEFT, 66, message or fitTail(show(expr), "title"), "black", "title")
+  x4.text(LEFT, 71, message or fitTail(show(expr), "title"), "black", "title")
   local v = currentValue()
   local raw = v & mask()
   local rows = {
@@ -917,8 +959,9 @@ end
 
 function draw()
   x4.page(viewing and "history" or programmer and "programmer" or "math")
-  for _, r in ipairs(TABS) do drawButton(r, r.label, r.on()) end
-  for _, r in ipairs(programmer and BASES or ANGLES) do drawButton(r, r.label, r.on()) end
+  x4.statusBar()
+  for _, r in ipairs(TABS) do drawTab(r) end
+  for _, r in ipairs(programmer and BASES or ANGLES) do drawTab(r) end
   if viewing then return drawHistory() end
   if programmer then drawProg() else drawMath() end
   drawKeys()

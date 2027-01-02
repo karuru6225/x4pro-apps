@@ -62,9 +62,9 @@ function tap(x, y)
 end
 
 function draw()
-  x4.text(LEFT, 56, "ライツアウト")
+  x4.statusBar("ライツアウト")
   local count = moves .. "手"
-  x4.text(LEFT + N * CELL - x4.textWidth(count), 56, count)
+  x4.text(LEFT + N * CELL - x4.textWidth(count), 96, count)
 
   for i = 0, N * N - 1 do
     local x, y = LEFT + i % N * CELL, TOP + i // N * CELL
